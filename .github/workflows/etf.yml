@@ -1,0 +1,34 @@
+name: 每日抓 ETF 資金流
+
+on:
+  schedule:
+    # UTC 10:30 與 22:30（台灣時間 18:30 與 06:30）；資料 T+1 公布，當天稍晚可能修正
+    - cron: '30 10,22 * * *'
+  workflow_dispatch: # 允許在 Actions 頁面手動按「Run workflow」
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 抓 ETF 資料
+        run: node scripts/fetch-etf.mjs
+        env:
+          CRYPTOETF_API_KEY: ${{ secrets.CRYPTOETF_API_KEY }}
+      - name: 存回倉庫
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/etf.json
+          if git diff --staged --quiet; then
+            echo "資料沒有變化，不需要存檔"
+          else
+            git commit -m "更新 ETF 資料"
+            git push
+          fi
