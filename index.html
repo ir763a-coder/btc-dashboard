@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>比特幣見底訊號儀表板</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.10);
+    --s1: #257de0; --s2: #f47230; --pos: #257de0; --neg: #ec4647;
+    --lit: #0aac23; --lit-ink: #006c10; --err: #dc3c3d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10);
+      --s1: #338ced; --s2: #e76624; --pos: #338ced; --neg: #eb6263;
+      --lit: #0aac23; --lit-ink: #53c556; --err: #eb6263;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font-family: system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+           border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
+  .hero { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+          padding: 18px 24px; margin: 16px 0; }
+  .hero .count { font-size: 40px; font-weight: 700; margin: 2px 0; }
+  .sub { color: var(--ink2); font-size: 13px; line-height: 1.6; margin: 4px 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; }
+  @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+          padding: 16px 18px; transition: opacity .2s; }
+  .card.loading { opacity: .5; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .head h2 { font-size: 16px; margin: 0; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600;
+           padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
+  .badge.lit { background: color-mix(in srgb, var(--lit) 15%, transparent); color: var(--lit-ink); }
+  .badge.off { color: var(--ink2); }
+  .badge.err { color: var(--err); }
+  .value { font-size: 26px; font-weight: 600; margin: 10px 0 0; }
+  .detail { font-size: 14px; line-height: 1.6; margin: 8px 0; }
+  .error { color: var(--err); font-size: 14px; line-height: 1.6; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink2); margin-top: 8px; }
+  .key { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; border-radius: 1px; }
+  .chart { position: relative; margin-top: 6px; }
+  .chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .chart svg:focus { outline: 2px solid var(--s1); outline-offset: 2px; border-radius: 4px; }
+  .chart text { font-size: 11px; fill: var(--ink2); font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; top: 0; pointer-events: none; background: var(--surface); color: var(--ink);
+         border: 1px solid var(--border); box-shadow: 0 2px 10px rgba(0,0,0,.18); border-radius: 8px;
+         padding: 6px 10px; font-size: 12px; white-space: nowrap; display: none; z-index: 2; }
+  .tip .d { color: var(--ink2); margin-bottom: 2px; }
+  .tip b { font-size: 13px; }
+  .tip span.n { color: var(--ink2); margin-left: 4px; }
+  details summary { cursor: pointer; color: var(--ink2); font-size: 13px; margin-top: 8px; }
+  table { font-variant-numeric: tabular-nums; font-size: 12px; border-collapse: collapse; width: 100%; margin-top: 6px; }
+  td, th { padding: 3px 6px; text-align: right; border-bottom: 1px solid var(--grid); }
+  td:first-child, th:first-child { text-align: left; }
+  footer { margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>比特幣見底訊號儀表板</h1>
+    <button id="refresh" type="button">重新整理數據</button>
+  </div>
+
+  <section class="hero" aria-live="polite">
+    <div class="sub">目前亮燈數</div>
+    <div class="count" id="count">讀取中…</div>
+    <div class="sub" id="countNote">單一指標不可靠，3 個以上同時亮燈才提高信心。</div>
+    <div class="sub" id="loadedAt"></div>
+  </section>
+
+  <div class="grid" id="cards"></div>
+
+  <footer class="sub">
+    本工具只顯示數據與亮燈狀態，不構成任何買賣建議。亮燈條件的天數可在 index.html 最上方的 CONFIG 調整。
+  </footer>
+</main>
+
+<script>
+/* ===================== 可調整的設定 ===================== */
+const CONFIG = {
+  etf:     { inflowDays: 5, outflowDays: 3, chartDays: 60, file: 'data/etf.json' },
+  reserve: { monthsDown: 3, lowYears: 2 },          // 連續下降幾個月、創近幾年新低
+  funding: { negDays: 3, chartDays: 90 },           // 每日平均費率連續幾天為負
+  hash:    { recentCrossDays: 30, chartDays: 240 }, // 30 天線穿回 60 天線後，幾天內算亮燈
+};
+/* ======================================================== */
+
+const DAY = 86400000;
+const pad = n => String(n).padStart(2, '0');
+const fmtDate = t => { const d = new Date(t); return `${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}`; };
+const fmtShort = t => { const d = new Date(t); return `${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}`; };
+const fmtTime = t => new Date(t).toLocaleString('zh-TW', { hour12: false });
+const num = (v, d = 0) => Number(v).toLocaleString('zh-TW', { minimumFractionDigits: d, maximumFractionDigits: d });
+const signed = (v, d) => (v > 0 ? '+' : '') + num(v, d);
+const pct = (v, d = 4) => (v > 0 ? '+' : '') + v.toFixed(d) + '%';
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`${new URL(url, location.href).host} 回應錯誤代碼 ${r.status}`);
+  return r.json();
+}
+
+/* ---------- ① ETF 資金流（讀 GitHub Actions 每天存的檔案） ---------- */
+async function loadETF() {
+  const c = CONFIG.etf;
+  let data;
+  try { data = await getJSON(c.file + '?t=' + Date.now()); }
+  catch (e) {
+    throw new Error(location.protocol === 'file:'
+      ? '直接雙擊檔案開啟時讀不到 ETF 存檔，請改用 GitHub Pages 網址開啟。'
+      : 'ETF 存檔讀取失敗：' + e.message);
+  }
+  // 只留美股交易日：去掉週末與「尚未公布」的 0
+  const days = (data.days || [])
+    .map(d => ({ t: Date.parse(d.date + 'T00:00:00Z'), v: Number(d.flow) }))
+    .filter(d => Number.isFinite(d.t) && Number.isFinite(d.v) && d.v !== 0 && ![0, 6].includes(new Date(d.t).getUTCDay()))
+    .sort((a, b) => a.t - b.t);
+  if (!days.length) throw new Error('還沒有 ETF 資料。GitHub Actions 第一次成功執行後就會出現。');
+
+  let inflow = 0;
+  for (let i = days.length - 1; i >= 0 && days[i].v > 0; i--) inflow++;
+  let outflow = 0;
+  for (let i = days.length - 1 - inflow; i >= 0 && days[i].v < 0; i--) outflow++;
+  const lit = inflow >= c.inflowDays && outflow >= c.outflowDays;
+  const last = days[days.length - 1];
+
+  let detail;
+  if (inflow > 0) {
+    detail = `目前連續淨流入 ${inflow} 天；在這之前連續淨流出 ${outflow} 天。`;
+    if (inflow === days.length) detail = `目前連續淨流入 ${inflow} 天（存檔內更早的資料不足，無法判斷之前是否連續流出）。`;
+  } else {
+    detail = `目前連續淨流出 ${outflow} 天。`;
+  }
+  return {
+    lit, detail,
+    value: `${signed(last.v, 1)} 百萬美元`,
+    valueSub: `最新交易日 ${fmtDate(last.t)}（資料晚一天公布）`,
+    rule: `亮燈條件：先連續淨流出至少 ${c.outflowDays} 天，接著連續淨流入至少 ${c.inflowDays} 天。`,
+    meta: `來源：cryptoetf.today｜存檔更新：${data.updatedAt ? fmtTime(data.updatedAt) : '—'}`,
+    chart: {
+      kind: 'bar',
+      series: [{ name: '淨流量', points: days.slice(-c.chartDays), fmt: v => `${signed(v, 1)} 百萬美元` }],
+      fmtAxis: v => num(v, 0),
+    },
+  };
+}
+
+/* ---------- ② 交易所存量（CoinMetrics 免費 API） ---------- */
+async function loadReserve() {
+  const c = CONFIG.reserve;
+  const start = new Date(Date.now() - (c.lowYears * 365 + 45) * DAY).toISOString().slice(0, 10);
+  const url = 'https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=SplyExNtv'
+    + `&frequency=1d&start_time=${start}&page_size=10000&paging_from=start`;
+  const j = await getJSON(url);
+  const pts = (j.data || []).map(d => ({ t: Date.parse(d.time), v: Number(d.SplyExNtv) }))
+    .filter(p => Number.isFinite(p.t) && Number.isFinite(p.v)).sort((a, b) => a.t - b.t);
+  if (pts.length < 30 * (c.monthsDown + 1)) throw new Error('交易所存量資料筆數不足');
+
+  // 每 30 天算一次平均，當作「一個月」，比較逐月趨勢
+  const avg = a => a.reduce((s, p) => s + p.v, 0) / a.length;
+  const months = [];
+  for (let k = 0; k <= c.monthsDown; k++) months.push(avg(pts.slice(pts.length - 30 * (k + 1), pts.length - 30 * k)));
+  let down = 0;
+  for (let k = 0; k < c.monthsDown && months[k] < months[k + 1]; k++) down++;
+
+  const last = pts[pts.length - 1];
+  const recent = pts.slice(-30);
+  const prior = pts.filter(p => p.t >= last.t - c.lowYears * 365 * DAY && p.t < recent[0].t);
+  const recentMin = Math.min(...recent.map(p => p.v));
+  const priorMin = Math.min(...prior.map(p => p.v));
+  const newLow = recentMin <= priorMin;
+  const lit = down >= c.monthsDown && newLow;
+
+  return {
+    lit,
+    detail: `30 天平均已連續下降 ${down} 個月；近 30 天最低 ${num(recentMin)} BTC，`
+      + (newLow ? `已創近 ${c.lowYears} 年新低。` : `尚未跌破近 ${c.lowYears} 年低點 ${num(priorMin)} BTC。`),
+    value: `${num(last.v)} BTC`,
+    valueSub: `資料日期 ${fmtDate(last.t)}（最近幾天為初步值，之後可能小幅修正）`,
+    rule: `亮燈條件：30 天平均連續下降 ${c.monthsDown} 個月，且近 30 天創近 ${c.lowYears} 年新低。`,
+    meta: `來源：CoinMetrics 免費社群 API｜讀取時間：${fmtTime(Date.now())}`,
+    chart: {
+      kind: 'line',
+      series: [{ name: '交易所存量', color: 'var(--s1)', points: pts, fmt: v => `${num(v)} BTC` }],
+      fmtAxis: v => num(v / 1e6, 2) + 'M',
+    },
+  };
+}
+
+/* ---------- ③ 資金費率（Binance，失敗改 OKX） ---------- */
+async function loadFunding() {
+  const c = CONFIG.funding;
+  let rows, source;
+  try {
+    const j = await getJSON('https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=1000');
+    rows = j.map(r => ({ t: Number(r.fundingTime), v: Number(r.fundingRate) }));
+    source = 'Binance BTCUSDT 永續合約';
+  } catch (e) {
+    const j = await getJSON('https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100');
+    rows = j.data.map(r => ({ t: Number(r.fundingTime), v: Number(r.fundingRate) }));
+    source = 'OKX BTC-USDT 永續合約（Binance 讀取失敗，改用備援）';
+  }
+  rows = rows.filter(r => Number.isFinite(r.t) && Number.isFinite(r.v)).sort((a, b) => a.t - b.t);
+  if (!rows.length) throw new Error('沒有資金費率資料');
+
+  // 以 UTC 日期分組，算每日平均（一天約 3 期）
+  const byDay = new Map();
+  for (const r of rows) {
+    const d = Math.floor(r.t / DAY) * DAY;
+    if (!byDay.has(d)) byDay.set(d, []);
+    byDay.get(d).push(r.v);
+  }
+  const days = [...byDay].map(([t, a]) => ({ t, v: a.reduce((s, x) => s + x, 0) / a.length * 100 }))
+    .sort((a, b) => a.t - b.t);
+  let neg = 0;
+  for (let i = days.length - 1; i >= 0 && days[i].v < 0; i--) neg++;
+  const lit = neg >= c.negDays;
+  const last = rows[rows.length - 1];
+  const recent21 = rows.slice(-21);
+  const negCount = recent21.filter(r => r.v < 0).length;
+
+  return {
+    lit,
+    detail: (neg > 0 ? `每日平均費率已連續 ${neg} 天為負。` : '最近一天的每日平均費率不是負值。')
+      + `近 ${recent21.length} 期中有 ${negCount} 期為負。`,
+    value: `${pct(last.v * 100)}`,
+    valueSub: `最新一期 ${fmtTime(last.t)}（每 8 小時一期，正常約 +0.0100%）`,
+    rule: `亮燈條件：每日平均費率連續 ${c.negDays} 天為負（只負幾小時不算）。今天的平均只含已結算的期數。`,
+    meta: `來源：${source}｜讀取時間：${fmtTime(Date.now())}`,
+    chart: {
+      kind: 'bar',
+      series: [{ name: '每日平均費率', points: days.slice(-c.chartDays), fmt: v => pct(v) }],
+      fmtAxis: v => v.toFixed(3) + '%',
+    },
+  };
+}
+
+/* ---------- ④ 算力帶（blockchain.com，失敗改 mempool.space） ---------- */
+async function loadHash() {
+  const c = CONFIG.hash;
+  let pts, source;
+  try {
+    const j = await getJSON('https://api.blockchain.info/charts/hash-rate?timespan=1year&format=json&cors=true');
+    pts = j.values.map(p => ({ t: p.x * 1000, v: p.y / 1e6 }));   // TH/s → EH/s
+    source = 'blockchain.com';
+  } catch (e) {
+    const j = await getJSON('https://mempool.space/api/v1/mining/hashrate/1y');
+    pts = j.hashrates.map(p => ({ t: p.timestamp * 1000, v: p.avgHashrate / 1e18 })); // H/s → EH/s
+    source = 'mempool.space（blockchain.com 讀取失敗，改用備援）';
+  }
+  pts = pts.filter(p => Number.isFinite(p.t) && Number.isFinite(p.v)).sort((a, b) => a.t - b.t);
+  if (pts.length < 70) throw new Error('算力資料筆數不足');
+
+  const sma = n => pts.map((p, i) => i >= n - 1 ? pts.slice(i - n + 1, i + 1).reduce((s, x) => s + x.v, 0) / n : null);
+  const a = sma(30), b = sma(60);
+  let lastUp = null, lastDown = null;
+  for (let i = 60; i < pts.length; i++) {
+    if (a[i - 1] <= b[i - 1] && a[i] > b[i]) lastUp = i;
+    if (a[i - 1] >= b[i - 1] && a[i] < b[i]) lastDown = i;
+  }
+  const L = pts.length - 1;
+  const above = a[L] > b[L];
+  const daysSinceUp = lastUp === null ? null : Math.round((pts[L].t - pts[lastUp].t) / DAY);
+  const lit = above && daysSinceUp !== null && daysSinceUp <= c.recentCrossDays;
+
+  const from = Math.max(59, pts.length - c.chartDays);
+  const s30 = [], s60 = [];
+  for (let i = from; i < pts.length; i++) { s30.push({ t: pts[i].t, v: a[i] }); s60.push({ t: pts[i].t, v: b[i] }); }
+  const fmt = v => `${num(v)} EH/s`;
+
+  return {
+    lit,
+    detail: `30 天線目前在 60 天線${above ? '上方' : '下方'}。`
+      + `最近一次跌破：${lastDown === null ? '近一年無' : fmtDate(pts[lastDown].t)}；`
+      + `最近一次穿回上方：${lastUp === null ? '近一年無' : `${fmtDate(pts[lastUp].t)}（${daysSinceUp} 天前）`}。`,
+    value: `${num(a[L])} EH/s`,
+    valueSub: `30 天平均算力｜60 天平均 ${num(b[L])} EH/s｜資料日期 ${fmtDate(pts[L].t)}`,
+    rule: `亮燈條件：30 天線跌破 60 天線後重新穿回上方，且穿回發生在最近 ${c.recentCrossDays} 天內。`,
+    meta: `來源：${source}｜讀取時間：${fmtTime(Date.now())}`,
+    chart: {
+      kind: 'line', endLabels: true,
+      series: [
+        { name: '30 天平均', color: 'var(--s1)', points: s30, fmt },
+        { name: '60 天平均', color: 'var(--s2)', points: s60, fmt },
+      ],
+      fmtAxis: v => num(v),
+    },
+  };
+}
+
+/* ===================== 圖表（SVG，滑鼠移上去看數值） ===================== */
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function drawChart(box, { kind, series, fmtAxis, endLabels }) {
+  box.textContent = '';
+  const W = 640, H = 200, m = { l: 56, r: endLabels ? 72 : 12, t: 10, b: 24 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const base = series[0].points, n = base.length;
+  const all = series.flatMap(s => s.points.map(p => p.v));
+  let y0 = Math.min(...all), y1 = Math.max(...all);
+  const t0 = base[0].t, t1 = base[n - 1].t;
+  const padY = (y1 - y0) * 0.08 || Math.abs(y1) * 0.1 || 1;
+  if (kind === 'bar') { y0 = Math.min(0, y0); y1 = Math.max(0, y1); if (y0 < 0) y0 -= padY; if (y1 > 0) y1 += padY; }
+  else { y0 -= padY; y1 += padY; }
+  const X = i => kind === 'bar' ? m.l + (i + 0.5) * pw / n : m.l + (t1 === t0 ? 0 : (base[i].t - t0) / (t1 - t0) * pw);
+  const Y = v => m.t + (y1 - v) / (y1 - y0) * ph;
+  const colorOf = (s, v) => s.color || (v >= 0 ? 'var(--pos)' : 'var(--neg)');
+
+  if (series.length > 1) {
+    const lg = document.createElement('div'); lg.className = 'legend';
+    for (const s of series) {
+      const it = document.createElement('span');
+      const k = document.createElement('span'); k.className = 'key'; k.style.background = s.color;
+      it.append(k, document.createTextNode(s.name)); lg.appendChild(it);
+    }
+    box.appendChild(lg);
+  }
+
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, tabindex: 0, role: 'img',
+    'aria-label': `${series.map(s => s.name).join('、')}走勢圖，可用左右方向鍵查看數值` });
+  box.appendChild(svg);
+
+  for (let k = 0; k <= 4; k++) {
+    const v = y0 + (y1 - y0) * k / 4, y = Y(v);
+    el('line', { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: 'var(--grid)', 'stroke-width': 1 }, svg);
+    el('text', { x: m.l - 6, y: y + 4, 'text-anchor': 'end' }, svg).textContent = fmtAxis(v);
+  }
+  const baseY = kind === 'bar' ? Y(0) : m.t + ph;
+  el('line', { x1: m.l, x2: W - m.r, y1: baseY, y2: baseY, stroke: 'var(--axis)', 'stroke-width': 1 }, svg);
+
+  const ticks = [...new Set([0, Math.round((n - 1) / 3), Math.round(2 * (n - 1) / 3), n - 1])];
+  for (const i of ticks) {
+    const anchor = i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle';
+    el('text', { x: X(i), y: H - 6, 'text-anchor': anchor }, svg).textContent =
+      (t1 - t0 > 300 * DAY ? fmtDate(base[i].t).slice(0, 7) : fmtShort(base[i].t));
+  }
+
+  if (kind === 'bar') {
+    const w = Math.max(1, pw / n - 2);
+    for (let i = 0; i < n; i++) {
+      const v = base[i].v, y = Math.min(Y(v), Y(0)), h = Math.max(1, Math.abs(Y(v) - Y(0)));
+      el('rect', { x: X(i) - w / 2, y, width: w, height: h, rx: w >= 6 ? 2 : 0, fill: colorOf(series[0], v) }, svg);
+    }
+  } else {
+    for (const s of series) {
+      const d = s.points.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
+      el('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    }
+    if (endLabels) {
+      const labs = series.map(s => ({ s, y: Y(s.points[n - 1].v) })).sort((a, b) => a.y - b.y);
+      for (let k = 1; k < labs.length; k++) if (labs[k].y - labs[k - 1].y < 13) labs[k].y = labs[k - 1].y + 13;
+      for (const L of labs) el('text', { x: W - m.r + 6, y: L.y + 4 }, svg).textContent = L.s.name;
+    }
+  }
+
+  // 互動：十字線 + 提示框
+  const cross = el('line', { y1: m.t, y2: m.t + ph, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' }, svg);
+  const dots = kind === 'line' ? series.map(s => el('circle', { r: 4, fill: s.color, stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' }, svg)) : [];
+  const hit = el('rect', { x: m.l, y: m.t, width: pw, height: ph, fill: 'transparent' }, svg);
+  const tip = document.createElement('div'); tip.className = 'tip'; box.appendChild(tip);
+  let cur = n - 1;
+
+  function show(i) {
+    cur = Math.max(0, Math.min(n - 1, i));
+    const x = X(cur);
+    cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('visibility', 'visible');
+    dots.forEach((d, k) => { d.setAttribute('cx', x); d.setAttribute('cy', Y(series[k].points[cur].v)); d.setAttribute('visibility', 'visible'); });
+    tip.textContent = '';
+    const dd = document.createElement('div'); dd.className = 'd'; dd.textContent = fmtDate(base[cur].t); tip.appendChild(dd);
+    for (const s of series) {
+      const v = s.points[cur].v, row = document.createElement('div');
+      const k = document.createElement('span'); k.className = 'key'; k.style.background = colorOf(s, v);
+      const b = document.createElement('b'); b.textContent = s.fmt(v);
+      const nm = document.createElement('span'); nm.className = 'n'; nm.textContent = s.name;
+      row.append(k, b, nm); tip.appendChild(row);
+    }
+    tip.style.display = 'block';
+    const r = svg.getBoundingClientRect(), px = x / W * r.width;
+    const left = px + 14 + tip.offsetWidth > r.width ? px - 14 - tip.offsetWidth : px + 14;
+    tip.style.left = Math.max(0, left) + 'px';
+    tip.style.top = (box.querySelector('.legend') ? 28 : 0) + 'px';
+  }
+  function hide() { cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); tip.style.display = 'none'; }
+  function indexAt(clientX) {
+    const r = svg.getBoundingClientRect(), vx = (clientX - r.left) / r.width * W;
+    if (kind === 'bar') return Math.floor((vx - m.l) / pw * n);
+    const t = t0 + (vx - m.l) / pw * (t1 - t0);
+    let best = 0;
+    for (let i = 1; i < n; i++) if (Math.abs(base[i].t - t) < Math.abs(base[best].t - t)) best = i;
+    return best;
+  }
+  hit.addEventListener('pointermove', e => show(indexAt(e.clientX)));
+  hit.addEventListener('pointerleave', hide);
+  svg.addEventListener('focus', () => show(cur));
+  svg.addEventListener('blur', hide);
+  svg.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') { show(cur - 1); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { show(cur + 1); e.preventDefault(); }
+  });
+}
+
+function drawTable(box, series) {
+  box.textContent = '';
+  const tbl = document.createElement('table');
+  const hr = tbl.createTHead().insertRow();
+  for (const h of ['日期', ...series.map(s => s.name)]) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
+  const body = tbl.createTBody(), n = series[0].points.length;
+  for (let i = n - 1; i >= Math.max(0, n - 30); i--) {
+    const tr = body.insertRow();
+    tr.insertCell().textContent = fmtDate(series[0].points[i].t);
+    for (const s of series) tr.insertCell().textContent = s.fmt(s.points[i].v);
+  }
+  box.appendChild(tbl);
+}
+
+/* ===================== 卡片與總覽 ===================== */
+const INDICATORS = [
+  { id: 'etf',     title: '① ETF 資金流',     desc: '美國現貨比特幣 ETF 每日淨流入／流出', load: loadETF },
+  { id: 'reserve', title: '② 交易所存量',     desc: '全交易所比特幣餘額（看趨勢，不看單週變化）', load: loadReserve },
+  { id: 'funding', title: '③ 資金費率',       desc: 'BTC 永續合約資金費率（每日平均）', load: loadFunding },
+  { id: 'hash',    title: '④ 算力帶（礦工投降）', desc: '30 天平均算力 vs 60 天平均算力', load: loadHash },
+];
+
+function buildCards() {
+  const wrap = document.getElementById('cards');
+  for (const ind of INDICATORS) {
+    const card = document.createElement('section');
+    card.className = 'card'; card.id = 'card-' + ind.id;
+    card.innerHTML = `
+      <div class="head"><h2></h2><span class="badge off">讀取中…</span></div>
+      <p class="sub desc"></p>
+      <div class="body"></div>`;
+    card.querySelector('h2').textContent = ind.title;
+    card.querySelector('.desc').textContent = ind.desc;
+    wrap.appendChild(card);
+  }
+}
+
+function renderCard(ind, res) {
+  const card = document.getElementById('card-' + ind.id);
+  const badge = card.querySelector('.badge'), body = card.querySelector('.body');
+  card.classList.remove('loading');
+  body.textContent = '';
+  if (res.error) {
+    badge.className = 'badge err'; badge.textContent = '⚠ 讀取失敗';
+    const p = document.createElement('p'); p.className = 'error'; p.textContent = res.error; body.appendChild(p);
+    return;
+  }
+  const r = res.data;
+  badge.className = 'badge ' + (r.lit ? 'lit' : 'off');
+  badge.textContent = r.lit ? '● 亮燈' : '○ 未亮燈';
+  const add = (cls, text, tag = 'div') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; body.appendChild(e); return e; };
+  add('value', r.value);
+  add('sub', r.valueSub);
+  add('detail', r.detail, 'p');
+  const chart = add('chart', '');
+  drawChart(chart, r.chart);
+  add('sub', r.rule, 'p');
+  add('sub', r.meta, 'p');
+  const det = document.createElement('details');
+  const sum = document.createElement('summary'); sum.textContent = '查看數據表（最近 30 筆）';
+  const tb = document.createElement('div');
+  det.append(sum, tb); body.appendChild(det);
+  drawTable(tb, r.chart.series);
+}
+
+async function refresh() {
+  const btn = document.getElementById('refresh');
+  btn.disabled = true;
+  document.querySelectorAll('.card').forEach(c => c.classList.add('loading'));
+  const results = await Promise.all(INDICATORS.map(async ind => {
+    let res;
+    try { res = { data: await ind.load() }; }
+    catch (e) { console.error(ind.id, e); res = { error: e.message || String(e) }; }
+    renderCard(ind, res);
+    return res;
+  }));
+  const ok = results.filter(r => !r.error);
+  const lit = ok.filter(r => r.data.lit).length;
+  document.getElementById('count').textContent = `${lit} / 4`;
+  const failed = results.length - ok.length;
+  document.getElementById('countNote').textContent = '單一指標不可靠，3 個以上同時亮燈才提高信心。'
+    + (failed ? `（有 ${failed} 個指標讀取失敗，未計入）` : '');
+  document.getElementById('loadedAt').textContent = `頁面讀取時間：${fmtTime(Date.now())}`;
+  btn.disabled = false;
+}
+
+buildCards();
+document.getElementById('refresh').addEventListener('click', refresh);
+refresh();
+</script>
+</body>
+</html>
