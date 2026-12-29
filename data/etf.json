@@ -1,5 +1,5 @@
 {
- "updatedAt": "2026-12-28T23:03:24.718Z",
+ "updatedAt": "2026-12-29T11:14:05.218Z",
  "source": "cryptoetf.today /v1/flows/btc（單位：百萬美元，正數＝淨流入）",
  "days": [
   {
@@ -204,7 +204,7 @@
   },
   {
    "date": "2026-12-28",
-   "flow": 0
+   "flow": 147.8
   }
  ]
 }
